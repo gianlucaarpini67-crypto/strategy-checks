@@ -90,6 +90,17 @@ def test_canary_montecarlo_planned_drawdown_exceeds_the_one_from_a_lucky_order()
     assert res["drawdown_p95"] > 1.5 * res["historical_drawdown"]
 
 
+def test_share_losing_tells_a_real_edge_from_zero():
+    """Shuffling alone never changes the final result (a product does not depend on order), so share_losing must
+    come from resampling. With a real edge it is near 0; with zero mean it is somewhere in the middle."""
+    rng = np.random.default_rng(11)
+    edge = rng.normal(0.004, 0.01, 300)
+    zero = rng.normal(0.0, 0.01, 300)
+    zero = zero - zero.mean()
+    assert montecarlo_order(edge, n=1000)["share_losing"] < 0.01
+    assert 0.3 < montecarlo_order(zero, n=1000)["share_losing"] < 0.8
+
+
 def test_montecarlo_rejects_impossible_losses():
     with pytest.raises(ValueError):
         montecarlo_order(np.array([0.1, -1.0]))

@@ -18,7 +18,9 @@ def max_drawdown(returns: np.ndarray) -> float:
 
 def montecarlo_order(returns: np.ndarray, n: int = 5000, seed: int = 0, resample: bool = False) -> dict:
     """returns: net return of each trade as a fraction of capital (e.g. 0.01 = +1%).
-    resample=False shuffles the order (same trades); True draws with replacement (bootstrap: also which trades).
+    Drawdowns: resample=False shuffles the order (same trades); True draws with replacement (also which trades).
+    share_losing and return_p05 always come from resampling: shuffling alone never changes the final result,
+    because a product does not depend on the order of its factors.
     """
     r = np.asarray(returns, float)
     if r.ndim != 1 or len(r) < 2:
@@ -28,9 +30,9 @@ def montecarlo_order(returns: np.ndarray, n: int = 5000, seed: int = 0, resample
     rng = np.random.default_rng(seed)
     dd, final = np.empty(n), np.empty(n)
     for k in range(n):
-        x = rng.choice(r, size=len(r), replace=True) if resample else rng.permutation(r)
-        dd[k] = max_drawdown(x)
-        final[k] = np.prod(1.0 + x) - 1.0
+        boot = rng.choice(r, size=len(r), replace=True)
+        dd[k] = max_drawdown(boot if resample else rng.permutation(r))
+        final[k] = np.prod(1.0 + boot) - 1.0
     return {"historical_drawdown": max_drawdown(r), "median_drawdown": float(np.median(dd)),
             "drawdown_p95": float(np.percentile(dd, 95)), "drawdown_p99": float(np.percentile(dd, 99)),
             "return_p05": float(np.percentile(final, 5)), "share_losing": float(np.mean(final < 0))}
