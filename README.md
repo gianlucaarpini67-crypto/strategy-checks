@@ -1,52 +1,61 @@
-# Strumenti di verifica per strategie di trading
+🇬🇧 English | [🇮🇹 Italiano](README.it.md)
 
-Piccoli strumenti Python per **non fidarsi** di un backtest prima di averlo messo alla prova: da usare su qualunque
-strategia, non contengono nessuna strategia. Nati dal progetto FAST dopo mesi di risultati "troppo belli" che si
-sono rivelati errori: certificati scritti a mano, dati del futuro, parametri scelti guardando i dati, backtest che
-misuravano un bot diverso da quello vero.
+# Strategy checks: test a trading backtest before you trust it
 
-Regola di fondo: un risultato e' credibile solo se regge **fuori dal periodo in cui e' stato scelto**, con
-**parametri vicini**, e **batte il caso** (canarino e placebo).
+Small Python tools that try to **prove a backtest wrong**. They work with any strategy and contain none.
+They come from a real project (FAST, a crypto bot for Bybit perpetuals) after months of "too good" results that
+turned out to be mistakes: hand-written performance certificates, future data leaking into signals, parameters
+picked by looking at the data, and backtests that measured a different bot from the one running live.
 
-| Strumento | Domanda a cui risponde | Allarme quando |
+Ground rule: a result is credible only if it holds **outside the period it was chosen on**, with **nearby
+parameters**, and it **beats chance** (canary and placebo).
+
+| Tool | Question it answers | Raises the alarm when |
 |---|---|---|
-| `canarino.py` | La strategia legge il mercato o i numeri vengono da altro? | fa altrettanto su prezzi rimescolati |
-| `placebo.py` | La direzione dei trade (long/short) conta davvero? | direzioni a caso fanno uguale (p-value alto) |
-| `montecarlo.py` | Quanto poteva andare peggio con gli stessi trade? | drawdown al 95% molto sopra quello del backtest |
-| `futuro.py` | I segnali usano candele successive? | cambiando il futuro cambiano i segnali passati |
-| `ricorsiva.py` | Il backtest vede gli stessi dati del bot dal vivo? | il valore cambia con la lunghezza della storia |
-| `report_firmato.py` | I numeri del report sono quelli prodotti davvero? | un file o un numero e' stato cambiato |
-| `trova_duplicati.py` | Quale copia di un modulo viene importata? | lo stesso file esiste in piu' cartelle |
+| `canary.py` | Does the strategy read the market, or do the numbers come from something else? | it does as well on shuffled prices |
+| `placebo.py` | Does the direction of the trades (long/short) really matter? | random directions do as well (high p-value) |
+| `montecarlo.py` | How much worse could it have gone with the same trades? | the 95% drawdown is far above the backtest's |
+| `lookahead.py` | Do the signals use later candles? | changing the future changes past signals |
+| `recursive.py` | Does the backtest see the same data as the live bot? | the value changes with the length of history |
+| `signed_report.py` | Are the report's numbers the ones actually produced? | a file or a number was changed |
+| `find_duplicates.py` | Which copy of a module is actually imported? | the same file exists in several folders |
 
-## Installazione
-Python 3.10 o piu' recente, `pip install -r requirements.txt` (solo numpy e pandas; pytest per i test).
-Test: `python -m pytest -q` (ogni strumento ha un caso costruito apposta in cui DEVE dare l'allarme).
+## A real example
+`recursive.py` was written after this check on FAST: the live bot gave its strategy the last 400 hourly candles,
+while the backtest gave it the whole history. Indicators (RSI, ATR, Hurst) matched to 1e-10, but the HMM regime
+model, trained on the data it received, disagreed in **60 of 120** sampled moments, and **5 of 6** entry signals did
+not match. Every backtest until then had measured a bot that would never run.
 
-## Esempi
+## Install
+Python 3.10+, `pip install -r requirements.txt` (numpy and pandas only; pytest for the tests).
+Tests: `python -m pytest -q`. Every tool has a case built on purpose where it MUST raise the alarm, and each test
+was checked by breaking the tool on purpose and watching the test fail.
+
+## Examples
 ```python
-from verifica.canarino import prova_canarino
-r = prova_canarino(lambda candele: profit_factor_della_mia_strategia(candele), candele, n=20)
-print(r["vero"], r["canarino_mediano"], r["quota_canarino_almeno_vero"])   # quota alta = non credibile
+from strategy_checks.canary import canary_test
+r = canary_test(lambda candles: net_profit_factor_of_my_strategy(candles), candles, n=20)
+print(r["real"], r["canary_median"], r["share_canary_at_least_real"])    # high share = not credible
 
-from verifica.futuro import prova_futuro
-print(prova_futuro(miei_segnali, candele, k=len(candele) // 2)["pulito"])   # False = dati del futuro
+from strategy_checks.lookahead import lookahead_test
+print(lookahead_test(my_signals, candles, k=len(candles) // 2)["clean"])  # False = future data
 
-from verifica.ricorsiva import prova_ricorsiva
-r = prova_ricorsiva(lambda c: decisione_della_mia_strategia(c), candele, finestra=400, istanti=range(1000, 5000, 40))
-print(r["quota_diversi"])                                                   # > 0 = backtest diverso dal live
+from strategy_checks.recursive import recursive_test
+r = recursive_test(lambda c: my_strategy_decision(c), candles, window=400, times=range(1000, 5000, 40))
+print(r["share_different"])                                               # > 0 = backtest differs from live
 
-from verifica.montecarlo import montecarlo_ordine
-print(montecarlo_ordine(rendimenti_netti_per_trade)["drawdown_p95"])
+from strategy_checks.montecarlo import montecarlo_order
+print(montecarlo_order(net_returns_per_trade)["drawdown_p95"])
 ```
-Riga di comando:
+Command line:
 ```
-python -m verifica.report_firmato crea risultati.json report.json dati.parquet strategia.py config.json
-python -m verifica.report_firmato verifica report.json
-python -m verifica.trova_duplicati C:\progetti\mio_bot mio_bot.strategia
+python -m strategy_checks.signed_report create results.json report.json data.parquet strategy.py config.json
+python -m strategy_checks.signed_report verify report.json
+python -m strategy_checks.find_duplicates C:\projects\my_bot my_bot.strategy
 ```
 
-## Cosa NON fanno
-Non dicono se una strategia guadagnera'. Dicono quando un risultato **non** va creduto. Superare tutte le prove e'
-necessario, non sufficiente: restano i costi reali, la liquidita', le monete tolte dal listino e il tempo.
+## What these tools do NOT do
+They do not tell you a strategy will make money. They tell you when a result should **not** be believed. Passing
+every check is necessary, not sufficient: real costs, liquidity, delisted coins and time still apply.
 
-Nessun consiglio finanziario. Uso a proprio rischio. Licenza MIT.
+Not financial advice. Use at your own risk. MIT license.
